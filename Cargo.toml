@@ -1,0 +1,17 @@
+[package]
+name = "noctorium-gtk"
+version = "0.44.0"
+edition = "2021"
+description = "Noctorium in a GTK 4 window, on Noctorium's own Kotlin engine: the whole player, every service and setting."
+license = "GPL-3.0-only"
+repository = "https://github.com/Noctorium/Noctorium-gtk-"
+publish = false
+
+[dependencies]
+gtk = { package = "gtk4", version = "0.10" }
+webkit = { package = "webkit6", version = "0.5" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
