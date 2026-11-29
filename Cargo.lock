@@ -441,7 +441,7 @@ dependencies = [
 
 [[package]]
 name = "noctorium-gtk"
-version = "0.44.1"
+version = "0.44.2"
 dependencies = [
  "gtk4",
  "webkit6",
