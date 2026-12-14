@@ -18,6 +18,23 @@ use webkit::prelude::*;
 const APP_ID: &str = "app.noctorium.gtk";
 const LOADING: &str = include_str!("loading.html");
 const MARK: &[u8] = include_bytes!("../data/app.noctorium.gtk.png");
+const CLASSIC_MARK: &[u8] = include_bytes!("../data/app.noctorium.gtk-classic.png");
+
+/// The App icon setting's picture as the window's icon. GTK 4 names a window's icon from the icon theme, so the classic
+/// picture is written once to a folder of its own that the theme is told to look in.
+fn set_icon(window: &gtk::Window, style: &str) {
+    if style != "CLASSIC" {
+        window.set_icon_name(Some(APP_ID));
+        return;
+    }
+    let folder = glib::user_data_dir().join("noctorium-gtk");
+    let file = folder.join(format!("{APP_ID}-classic.png"));
+    if !file.exists() && (std::fs::create_dir_all(&folder).is_err() || std::fs::write(&file, CLASSIC_MARK).is_err()) {
+        return;
+    }
+    gtk::IconTheme::for_display(&gtk::prelude::WidgetExt::display(window)).add_search_path(&folder);
+    window.set_icon_name(Some(&format!("{APP_ID}-classic")));
+}
 
 fn main() -> glib::ExitCode {
     let app = gtk::Application::builder().application_id(APP_ID).build();
@@ -61,6 +78,17 @@ fn activate(app: &gtk::Application, running: &Rc<RefCell<Option<Engine>>>) {
         settings.set_enable_developer_extras(cfg!(debug_assertions));
     }
     view.set_background_color(&gtk::gdk::RGBA::new(0.0, 0.0, 0.0, 1.0));
+    // Gives the page a way to change the window's icon: an address the policy below answers and never opens. (Not
+    // __noctoriumShell, which offers a mini player this window does not have.)
+    if let Some(content) = view.user_content_manager() {
+        content.add_script(&webkit::UserScript::new(
+            "window.noctoriumShell = { setIcon: (style) => { location.href = 'noctorium:icon/' + encodeURIComponent(style); } };",
+            webkit::UserContentInjectedFrames::TopFrame,
+            webkit::UserScriptInjectionTime::Start,
+            &[],
+            &[],
+        ));
+    }
 
     let header = gtk::HeaderBar::new();
     let window = gtk::ApplicationWindow::builder()
@@ -81,6 +109,13 @@ fn activate(app: &gtk::Application, running: &Rc<RefCell<Option<Engine>>>) {
         let Some(navigation) = decision.downcast_ref::<webkit::NavigationPolicyDecision>() else { return false };
         let Some(uri) = navigation.navigation_action().and_then(|mut a| a.request()).and_then(|r| r.uri()) else { return false };
         let uri = uri.to_string();
+        if let Some(style) = uri.strip_prefix("noctorium:icon/") {
+            decision.ignore();
+            if let Some(window) = view.root().and_downcast::<gtk::Window>() {
+                set_icon(&window, style);
+            }
+            return true;
+        }
         if uri == "noctorium:retry" {
             decision.ignore();
             if let Some(engine) = retry_running.borrow_mut().take() {
