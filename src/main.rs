@@ -1,18 +1,13 @@
-//! Noctorium GTK: the full Noctorium player in a GTK 4 window, on Noctorium's Kotlin engine.
+//! Noctorium GTK: a front-end of Noctorium, opened from its Settings › Front end.
 //!
-//! A GTK window with a header bar and a WebKitGTK view. The view shows a loading page while the engine starts, then
-//! the player's page the engine serves. Links out go to the browser; closing the window stops the engine; a second
-//! launch brings the first window forward, as a GTK application does.
+//! A GTK window with a header bar and a WebKitGTK view, showing the player's page Noctorium serves on this computer
+//! (see engine.rs). Noctorium itself plays, and waits in the tray until this closes. Links out go to the browser; a
+//! second launch brings the first window forward, as a GTK application does.
 
 mod engine;
 
-use engine::Engine;
 use gtk::prelude::*;
 use gtk::{gio, glib};
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::sync::mpsc;
-use std::time::Duration;
 use webkit::prelude::*;
 
 const APP_ID: &str = "app.noctorium.gtk";
@@ -38,10 +33,8 @@ fn set_icon(window: &gtk::Window, style: &str) {
 
 fn main() -> glib::ExitCode {
     let app = gtk::Application::builder().application_id(APP_ID).build();
-    let running: Rc<RefCell<Option<Engine>>> = Rc::default();
-    let shared = running.clone();
-    app.connect_activate(move |app| activate(app, &shared));
-    // Ended by the session or Ctrl+C, it closes as if its window were closed, so the engine stops with it.
+    app.connect_activate(activate);
+    // Ended by the session or Ctrl+C, it closes as if its window were closed.
     #[cfg(unix)]
     for signal in [libc_sigterm(), libc_sigint()] {
         let app = app.clone();
@@ -50,11 +43,7 @@ fn main() -> glib::ExitCode {
             glib::ControlFlow::Break
         });
     }
-    let code = app.run();
-    if let Some(engine) = running.borrow_mut().take() {
-        engine.stop(Duration::from_secs(5));
-    }
-    code
+    app.run()
 }
 
 /// The loading page, with the mark inlined, saying [words]; [problem] turns it into the page that offers a retry.
@@ -66,7 +55,7 @@ fn loading_page(words: Option<&str>) -> String {
     }
 }
 
-fn activate(app: &gtk::Application, running: &Rc<RefCell<Option<Engine>>>) {
+fn activate(app: &gtk::Application) {
     if let Some(window) = app.active_window() {
         window.present();
         return;
@@ -102,9 +91,8 @@ fn activate(app: &gtk::Application, running: &Rc<RefCell<Option<Engine>>>) {
     window.set_titlebar(Some(&header));
     window.set_size_request(720, 520);
 
-    // The engine's page stays in the window; every other page opens in the browser, and the loading page's retry
-    // starts the engine again.
-    let retry_running = running.clone();
+    // Noctorium's page stays in the window; every other page opens in the browser, and the loading page's retry
+    // looks for it again.
     view.connect_decide_policy(move |view, decision, kind| {
         let Some(navigation) = decision.downcast_ref::<webkit::NavigationPolicyDecision>() else { return false };
         let Some(uri) = navigation.navigation_action().and_then(|mut a| a.request()).and_then(|r| r.uri()) else { return false };
@@ -118,11 +106,8 @@ fn activate(app: &gtk::Application, running: &Rc<RefCell<Option<Engine>>>) {
         }
         if uri == "noctorium:retry" {
             decision.ignore();
-            if let Some(engine) = retry_running.borrow_mut().take() {
-                engine.stop(Duration::from_secs(5));
-            }
             view.load_html(&loading_page(None), None);
-            start(view.clone(), retry_running.clone());
+            start(view);
             return true;
         }
         let ours = uri.starts_with("http://127.0.0.1:") || uri.starts_with("about:") || uri.starts_with("data:");
@@ -145,56 +130,15 @@ fn activate(app: &gtk::Application, running: &Rc<RefCell<Option<Engine>>>) {
 
     view.load_html(&loading_page(None), None);
     window.present();
-    start(view, running.clone());
+    start(&view);
 }
 
-/// Starts the engine on a thread of its own, and shows its page, or why not, back on the window's thread.
-fn start(view: webkit::WebView, running: Rc<RefCell<Option<Engine>>>) {
-    let (tell, told) = mpsc::channel::<Result<Engine, String>>();
-    std::thread::spawn(move || {
-        let resources = packaged();
-        let launcher = engine::find(resources.as_deref(), std::env::var_os("NOCTORIUM_CLI").map(Into::into));
-        // The mpv and yt-dlp packaged with the app, so nobody installs either by hand.
-        let tools = resources.map(|folder| folder.join("tools")).filter(|tools| tools.join("bin").is_dir());
-        let _ = tell.send(Engine::start(&launcher, tools.as_deref(), Duration::from_secs(180)));
-    });
-    glib::timeout_add_local(Duration::from_millis(100), move || match told.try_recv() {
-        Err(mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
-        Err(mpsc::TryRecvError::Disconnected) => glib::ControlFlow::Break,
-        Ok(Ok(engine)) => {
-            view.load_uri(&engine.address);
-            *running.borrow_mut() = Some(engine);
-            watch(view.clone(), running.clone());
-            glib::ControlFlow::Break
-        }
-        Ok(Err(why)) => {
-            view.load_html(&loading_page(Some(&why)), None);
-            glib::ControlFlow::Break
-        }
-    });
-}
-
-/// Says so if the engine stops by itself.
-fn watch(view: webkit::WebView, running: Rc<RefCell<Option<Engine>>>) {
-    glib::timeout_add_local(Duration::from_secs(2), move || {
-        let mut slot = running.borrow_mut();
-        let Some(engine) = slot.as_mut() else { return glib::ControlFlow::Break };
-        if engine.stopped() {
-            slot.take();
-            view.load_html(&loading_page(Some("Noctorium's engine stopped.")), None);
-            return glib::ControlFlow::Break;
-        }
-        glib::ControlFlow::Continue
-    });
-}
-
-/// Where a packaged engine is: beside the program in a folder install (`engine/`), or under /usr/lib/noctorium-gtk
-/// and the Flatpak's /app/lib/noctorium-gtk.
-fn packaged() -> Option<std::path::PathBuf> {
-    let beside = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    [beside.clone(), beside.join("../lib/noctorium-gtk"), "/usr/lib/noctorium-gtk".into(), "/app/lib/noctorium-gtk".into()]
-        .into_iter()
-        .find(|folder| folder.join("engine").exists() || folder.join("tools").exists())
+/// Shows Noctorium's page, or on the loading page why not.
+fn start(view: &webkit::WebView) {
+    match engine::address(std::env::var("NOCTORIUM_ADDRESS").ok()) {
+        Ok(address) => view.load_uri(&address),
+        Err(why) => view.load_html(&loading_page(Some(&why)), None),
+    }
 }
 
 #[cfg(unix)]

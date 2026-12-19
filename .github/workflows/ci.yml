@@ -1,7 +1,7 @@
 name: CI
 
-# Built and tested on Ubuntu, and the program, its menu entry, its icon, the engine, mpv and yt-dlp kept as an
-# artifact to try.
+# Built and tested on Ubuntu, and the program, its menu entry and its icon kept as the front-end zip Noctorium
+# downloads from Settings › Front end.
 on:
   push:
     branches: [main]
@@ -33,20 +33,11 @@ jobs:
         run: |
           mkdir -p out/noctorium-gtk
           cp target/release/noctorium-gtk data/app.noctorium.gtk.desktop data/app.noctorium.gtk.png out/noctorium-gtk/
-      - name: mpv and yt-dlp, so nobody installs them by hand
+      - name: The front-end's zip, as Noctorium downloads it (Settings › Front end)
         run: |
-          sudo apt-get install -y mpv patchelf
-          sh scripts/bundle-tools.sh out/noctorium-gtk
-      - name: The engine, from the latest release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download --repo Noctorium/Noctorium-Installer --pattern 'noctorium-cli-*-linux-x64.tar.gz' --dir out/cli
-          mkdir -p out/noctorium-gtk/engine
-          tar -xzf out/cli/*.tar.gz -C out/noctorium-gtk/engine --strip-components=1
-          test -x out/noctorium-gtk/engine/bin/noctorium
-          tar -czf out/noctorium-gtk-linux-x64.tar.gz -C out noctorium-gtk
+          echo '{"run":"noctorium-gtk"}' > out/noctorium-gtk/frontend.json
+          (cd out/noctorium-gtk && zip -r ../noctorium-frontend-gtk-linux-x64.zip .)
       - uses: actions/upload-artifact@v4
         with:
-          name: noctorium-gtk-linux-x64
-          path: out/noctorium-gtk-linux-x64.tar.gz
+          name: noctorium-frontend-gtk-linux-x64
+          path: out/noctorium-frontend-gtk-linux-x64.zip
