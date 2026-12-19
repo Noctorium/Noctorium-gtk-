@@ -79,6 +79,10 @@ fn activate(app: &gtk::Application) {
         ));
     }
 
+    // Dark, as Noctorium's own window is, whatever the desktop's theme.
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_application_prefer_dark_theme(true);
+    }
     let header = gtk::HeaderBar::new();
     let window = gtk::ApplicationWindow::builder()
         .application(app)
