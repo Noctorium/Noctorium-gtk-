@@ -2,14 +2,16 @@
 name = "noctorium-gtk"
 version = "0.71.0"
 edition = "2021"
-description = "A front-end of Noctorium: the whole player in a GTK 4 window, opened from Noctorium's Settings › Front end."
+description = "A front-end of Noctorium: its screens in native GTK 4, opened from Noctorium's Settings › Front end."
 license = "GPL-3.0-only"
 repository = "https://github.com/Noctorium/Noctorium-gtk-"
 publish = false
 
 [dependencies]
-gtk = { package = "gtk4", version = "0.10" }
-webkit = { package = "webkit6", version = "0.5" }
+gtk = { package = "gtk4", version = "0.10", features = ["v4_12"] }
+noctorium-client = { git = "https://github.com/Noctorium/noctorium-client" }
+serde_json = "1"
+url = "2"
 
 [profile.release]
 lto = true
