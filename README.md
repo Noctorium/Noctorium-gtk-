@@ -1,3 +1,5 @@
+> **Moved.** This is now [`gtk/`](https://github.com/Noctorium/noctorium-frontends/tree/main/gtk) in [noctorium-frontends](https://github.com/Noctorium/noctorium-frontends), with its history. This repository is archived; its builds are in [noctorium-frontend-builds](https://github.com/Noctorium/noctorium-frontend-builds/releases).
+
 # Noctorium GTK
 
 A front-end of Noctorium: its screens drawn with GTK 4's own widgets, in the app's layout and its theme's colours. It is not installed on its own: Noctorium downloads it from **Settings › Front end**, for the same version as itself, and opens it from there.
