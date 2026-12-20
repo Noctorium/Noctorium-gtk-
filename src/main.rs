@@ -281,18 +281,18 @@ impl App {
         self.send("play", json!({ "track": track_json(track), "list": list, "origin": origin }));
     }
 
-    pub fn go(&self, page: Page) {
+    pub fn go(self: &Rc<Self>, page: Page) {
         self.page.set(page);
         self.draw();
     }
 
-    pub fn open_playlist(&self, key: &str) {
+    pub fn open_playlist(self: &Rc<Self>, key: &str) {
         self.send("openPlaylist", json!({ "key": key }));
         *self.open.borrow_mut() = Some(Open::Service(key.into()));
         self.go(Page::Playlist);
     }
 
-    pub fn open_local(&self, id: &str) {
+    pub fn open_local(self: &Rc<Self>, id: &str) {
         self.send("openLocal", json!({ "id": id }));
         *self.open.borrow_mut() = Some(Open::Local(id.into()));
         self.go(Page::Playlist);
